@@ -21,6 +21,7 @@
 #include "platform/MSWindowsComputer.h"
 #include "platform/MSWindowsHook.h"
 
+#include <algorithm>
 #include <malloc.h>
 
 // these are only defined when WINVER >= 0x0500
@@ -452,14 +453,24 @@ LRESULT CALLBACK MSWindowsDesks::secondaryDeskProc(HWND hwnd, UINT msg, WPARAM w
 
 void MSWindowsDesks::deskMouseMove(int32_t x, int32_t y) const
 {
-  // when using absolute positioning with mouse_event(),
-  // the normalized device coordinates range over only
-  // the primary computer.
-  int32_t w = GetSystemMetrics(SM_CXSCREEN);
-  int32_t h = GetSystemMetrics(SM_CYSCREEN);
+  const int32_t left = GetSystemMetrics(SM_XVIRTUALSCREEN);
+  const int32_t top = GetSystemMetrics(SM_YVIRTUALSCREEN);
+  const int32_t width = GetSystemMetrics(SM_CXVIRTUALSCREEN);
+  const int32_t height = GetSystemMetrics(SM_CYVIRTUALSCREEN);
+  if (width <= 0 || height <= 0) {
+    return;
+  }
+
+  // Target the middle of each pixel in the 16-bit absolute input range.
+  const auto normalize = [](int32_t coordinate, int32_t origin, int32_t extent) {
+    constexpr int64_t range = 65536;
+    const auto offset = std::clamp<int64_t>(static_cast<int64_t>(coordinate) - origin, 0, extent - 1);
+    return static_cast<DWORD>((offset * range + range / 2) / extent);
+  };
+
   send_mouse_input(
-      MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE, (DWORD)((65535.0f * x) / (w - 1) + 0.5f),
-      (DWORD)((65535.0f * y) / (h - 1) + 0.5f), 0
+      MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_VIRTUALDESK, normalize(x, left, width),
+      normalize(y, top, height), 0
   );
 }
 
